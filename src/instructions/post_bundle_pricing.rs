@@ -55,3 +55,21 @@ impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for PostBundlePricingInstruction
         })
     }
 }
+
+pub struct PostFluxBundlePricingInstruction<'a> {
+    pub accounts: PostBundlePricingInstructionAccounts<'a>,
+    pub data: ambient_auction_api::PostFluxBundlePricingArgs,
+}
+
+impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for PostFluxBundlePricingInstruction<'a> {
+    type Error = ProgramError;
+
+    fn try_from((accounts, data): (&'a [AccountInfo], &'a [u8])) -> Result<Self, Self::Error> {
+        Ok(Self {
+            accounts: accounts.try_into()?,
+            data: data
+                .try_into()
+                .map_err(|_| ProgramError::InvalidInstructionData)?,
+        })
+    }
+}

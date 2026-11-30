@@ -1,6 +1,7 @@
 mod append_data;
 mod authorize_bundle_dispute_evidence_v4;
 mod cancel_bundle;
+mod claim_flux_earnings;
 mod claim_small_credits_v4;
 mod claim_verifier_lstake_v2;
 mod claim_winner_lstake_v2;
@@ -30,10 +31,12 @@ mod set_config_policy_v2;
 mod slash_small_credits;
 mod submit_job;
 mod submit_validation;
+mod withdraw_flux_earnings;
 
 pub use append_data::*;
 pub use authorize_bundle_dispute_evidence_v4::*;
 pub use cancel_bundle::*;
+pub use claim_flux_earnings::*;
 pub use claim_small_credits_v4::*;
 pub use claim_verifier_lstake_v2::*;
 pub use claim_winner_lstake_v2::*;
@@ -63,6 +66,7 @@ pub use set_config_policy_v2::*;
 pub use slash_small_credits::*;
 pub use submit_job::*;
 pub use submit_validation::*;
+pub use withdraw_flux_earnings::*;
 
 use ambient_auction_api::error::AuctionError;
 use ambient_auction_api::{InstructionAccounts, InstructionData};
