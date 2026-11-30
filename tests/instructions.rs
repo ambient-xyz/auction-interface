@@ -214,6 +214,24 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             ],
             5
         ),
+        ClaimFluxEarnings => case!(
+            ClaimFluxEarningsInstruction,
+            ClaimFluxEarningsArgs,
+            vec![
+                Account::default().signed().writable(),
+                escrow(),
+                owned().writable(),
+                Account::default().writable(),
+                system(),
+            ],
+            5
+        ),
+        WithdrawFluxEarnings => case!(
+            WithdrawFluxEarningsInstruction,
+            WithdrawFluxEarningsArgs,
+            vec![Account::default().signed().writable(), owned().writable()],
+            2
+        ),
         ClaimVerifierLstakeV2 => case!(
             ClaimVerifierLstakeV2Instruction,
             ClaimVerifierLstakeV2Args,
@@ -350,6 +368,53 @@ fn cases() -> impl Iterator<Item = (AuctionInstruction, Case)> {
         let instruction = AuctionInstruction::try_from(tag).ok()?;
         Some((instruction, case(instruction)?))
     })
+}
+
+#[test]
+fn claim_flux_earnings_accepts_an_empty_system_account_for_the_first_claim() {
+    let mut claim = case(AuctionInstruction::ClaimFluxEarnings).unwrap();
+    claim.accounts[2].owner = [0; 32];
+    claim.assert_valid();
+    claim.accounts[2].data.push(1);
+    assert_eq!(claim.parse(), Err(ProgramError::InvalidAccountData));
+}
+
+#[test]
+fn flux_pricing_preserves_the_page_accounts_and_fractional_payout() {
+    let mut pricing = PostBundlePricingArgs::zeroed();
+    pricing.pricing_entry_count = 1;
+    pricing.pricing_entries[0] = BundleJobPricingV4 {
+        job_id: [7; 32].into(),
+        max_output_tokens: 512,
+        price_per_output_token: 22,
+    };
+    let args = PostFluxBundlePricingArgs {
+        pricing,
+        flux: FluxPagePricing {
+            job_bitmap: 1,
+            micro_lamports: [48_000, 0, 0, 0, 0, 0],
+            ..FluxPagePricing::zeroed()
+        },
+    };
+    let mut case = case(AuctionInstruction::PostBundlePricing).unwrap();
+    case.data = bytemuck::bytes_of(&args).to_vec();
+    assert_eq!(case.parse(), Err(ProgramError::InvalidInstructionData));
+    with_accounts(&case.accounts, |accounts| {
+        let parsed =
+            PostFluxBundlePricingInstruction::try_from((accounts, case.data.as_slice())).unwrap();
+        assert_eq!(parsed.data, args);
+    });
+    case.parse = |accounts, data| {
+        let parsed = PostFluxBundlePricingInstruction::try_from((accounts, data))?;
+        Ok(parsed
+            .accounts
+            .to_account_metas()
+            .map(|meta| (*meta.pubkey, meta.is_writable, meta.is_signer))
+            .collect())
+    };
+    assert_accounts(&case);
+    case.data.pop();
+    assert_eq!(case.parse(), Err(ProgramError::InvalidInstructionData));
 }
 
 fn assert_accounts(case: &Case) {
