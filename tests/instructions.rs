@@ -360,6 +360,13 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             account.key = [index as u8 + 10; 32];
         }
     }
+    if instruction == OpenPricedBundleEscrowV4 {
+        case.data = bytemuck::bytes_of(&OpenPricedBundleEscrowV4Args {
+            requester_refund_recipient: case.accounts[0].key,
+            ..OpenPricedBundleEscrowV4Args::zeroed()
+        })
+        .to_vec();
+    }
     Some(case)
 }
 
@@ -501,6 +508,18 @@ fn every_usable_instruction_rejects_invalid_payload_lengths() {
 #[test]
 fn optional_accounts_keep_their_order_and_validation() {
     use AuctionInstruction::*;
+    let mut priced = case(OpenPricedBundleEscrowV4).unwrap();
+    let refund = priced.accounts[0].key;
+    priced.accounts[0].key = [37; 32];
+    priced.accounts.push(
+        Account::address(
+            refund,
+            ProgramError::Custom(AuctionError::InvalidRefundRecipient.code()),
+        )
+        .writable(),
+    );
+    assert_accounts(&priced);
+
     let mut commit = case(CommitAuctionSettlementV2).unwrap();
     commit
         .accounts
