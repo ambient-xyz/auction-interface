@@ -1,13 +1,15 @@
 use crate::instructions::{AuctionInstructionAccounts, to_program_error};
 use ambient_auction_api::{
-    InstructionAccounts, OpenBundleEscrowV2Accounts, OpenBundleEscrowV2Args,
+    InstructionAccounts, OpenBundleEscrowV2Accounts, OpenBundleEscrowV2Args, error::AuctionError,
 };
 use pinocchio::account_info::AccountInfo;
 use pinocchio::instruction::AccountMeta;
 use pinocchio::program_error::ProgramError;
 
-#[repr(transparent)]
-pub struct OpenBundleEscrowV2InstructionAccounts<'a>(OpenBundleEscrowV2Accounts<'a, AccountInfo>);
+pub struct OpenBundleEscrowV2InstructionAccounts<'a> {
+    accounts: OpenBundleEscrowV2Accounts<'a, AccountInfo>,
+    refund_recipient: Option<&'a AccountInfo>,
+}
 
 impl<'a> TryFrom<&'a [AccountInfo]> for OpenBundleEscrowV2InstructionAccounts<'a> {
     type Error = ProgramError;
@@ -30,7 +32,10 @@ impl<'a> TryFrom<&'a [AccountInfo]> for OpenBundleEscrowV2InstructionAccounts<'a
 
         super::validate_config_policy_owner(account_infos.config_policy)?;
 
-        Ok(Self(account_infos))
+        Ok(Self {
+            accounts: account_infos,
+            refund_recipient: None,
+        })
     }
 }
 
@@ -38,11 +43,14 @@ impl<'a> AuctionInstructionAccounts<'a> for OpenBundleEscrowV2InstructionAccount
     type Inner = OpenBundleEscrowV2Accounts<'a, AccountInfo>;
 
     fn inner(&self) -> &Self::Inner {
-        &self.0
+        &self.accounts
     }
 
     fn to_account_metas(&'a self) -> impl Iterator<Item = AccountMeta<'a>> {
-        self.inner().iter().map(AccountMeta::from)
+        self.inner()
+            .iter()
+            .chain(self.refund_recipient)
+            .map(AccountMeta::from)
     }
 }
 
@@ -93,13 +101,25 @@ impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for OpenPricedBundleEscrowV4Inst
     type Error = ProgramError;
 
     fn try_from(value: (&'a [AccountInfo], &'a [u8])) -> Result<Self, Self::Error> {
-        let (accounts, data) = value;
-
-        Ok(Self {
-            accounts: OpenBundleEscrowV2InstructionAccounts::try_from(accounts)?,
-            data: ambient_auction_api::OpenPricedBundleEscrowV4Args::try_from(data)
-                .map_err(|_| ProgramError::InvalidInstructionData)?,
-        })
+        let (infos, data) = value;
+        let mut accounts = OpenBundleEscrowV2InstructionAccounts::try_from(infos)?;
+        let data = ambient_auction_api::OpenPricedBundleEscrowV4Args::try_from(data)
+            .map_err(|_| ProgramError::InvalidInstructionData)?;
+        let payer = accounts.inner().payer;
+        let refund = if payer.key() == &data.requester_refund_recipient {
+            payer
+        } else {
+            let refund = infos.get(4).ok_or(ProgramError::NotEnoughAccountKeys)?;
+            accounts.refund_recipient = Some(refund);
+            refund
+        };
+        if refund.key() != &data.requester_refund_recipient || refund.executable() {
+            return Err(to_program_error(AuctionError::InvalidRefundRecipient));
+        }
+        if !refund.is_writable() {
+            return Err(ProgramError::InvalidArgument);
+        }
+        Ok(Self { accounts, data })
     }
 }
 
