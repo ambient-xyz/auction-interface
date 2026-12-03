@@ -234,8 +234,8 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         ClaimDisputeBond => case!(
             ClaimDisputeBondInstruction,
             ClaimDisputeBondArgs,
-            vec![owned().writable(), Account::default(), Account::default()],
-            3
+            vec![owned().writable(), Account::default().writable()],
+            2
         ),
         WithdrawFluxEarnings => case!(
             WithdrawFluxEarningsInstruction,
@@ -396,6 +396,12 @@ fn settlement_accepts_independent_claims_and_readonly_wallets() {
     claim.assert_valid();
     claim.accounts[3].writable = true;
     claim.assert_valid();
+
+    let mut bond = case(AuctionInstruction::ClaimDisputeBond).unwrap();
+    bond.assert_valid();
+    bond.accounts.insert(1, Account::default().writable());
+    bond.accounts[2].writable = false;
+    bond.assert_valid();
 
     let mut open = case(AuctionInstruction::OpenPricedBundleEscrowV4).unwrap();
     let refund = [74; 32];

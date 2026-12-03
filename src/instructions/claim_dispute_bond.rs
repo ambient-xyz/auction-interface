@@ -15,7 +15,9 @@ impl<'a> TryFrom<&'a [AccountInfo]> for ClaimDisputeBondInstructionAccounts<'a> 
         {
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if !accounts.bundle_verification_dispute.is_writable() {
+        if !accounts.bundle_verification_dispute.is_writable()
+            || (accounts.bond_refund_recipient.is_none() && !accounts.incinerator.is_writable())
+        {
             return Err(ProgramError::InvalidArgument);
         }
         // The program checks the destination selected by the recorded bond outcome.
