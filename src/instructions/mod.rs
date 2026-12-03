@@ -1,6 +1,8 @@
 mod append_data;
 mod authorize_bundle_dispute_evidence_v4;
 mod cancel_bundle;
+mod claim_bundle_refund;
+mod claim_dispute_bond;
 mod claim_flux_earnings;
 mod claim_small_credits_v4;
 mod claim_verifier_lstake_v2;
@@ -36,6 +38,8 @@ mod withdraw_flux_earnings;
 pub use append_data::*;
 pub use authorize_bundle_dispute_evidence_v4::*;
 pub use cancel_bundle::*;
+pub use claim_bundle_refund::*;
+pub use claim_dispute_bond::*;
 pub use claim_flux_earnings::*;
 pub use claim_small_credits_v4::*;
 pub use claim_verifier_lstake_v2::*;

@@ -116,9 +116,6 @@ impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for OpenPricedBundleEscrowV4Inst
         if refund.key() != &data.requester_refund_recipient || refund.executable() {
             return Err(to_program_error(AuctionError::InvalidRefundRecipient));
         }
-        if !refund.is_writable() {
-            return Err(ProgramError::InvalidArgument);
-        }
         Ok(Self { accounts, data })
     }
 }

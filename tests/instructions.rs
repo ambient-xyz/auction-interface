@@ -221,10 +221,21 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
                 Account::default().signed().writable(),
                 escrow(),
                 owned().writable(),
-                Account::default().writable(),
                 system(),
             ],
-            5
+            4
+        ),
+        ClaimBundleRefund => case!(
+            ClaimBundleRefundInstruction,
+            ClaimBundleRefundArgs,
+            vec![escrow(), Account::default().writable()],
+            2
+        ),
+        ClaimDisputeBond => case!(
+            ClaimDisputeBondInstruction,
+            ClaimDisputeBondArgs,
+            vec![owned().writable(), Account::default(), Account::default()],
+            3
         ),
         WithdrawFluxEarnings => case!(
             WithdrawFluxEarningsInstruction,
@@ -378,6 +389,75 @@ fn cases() -> impl Iterator<Item = (AuctionInstruction, Case)> {
 }
 
 #[test]
+fn settlement_accepts_independent_claims_and_readonly_wallets() {
+    let mut claim = case(AuctionInstruction::ClaimFluxEarnings).unwrap();
+    claim.assert_valid();
+    claim.accounts.insert(3, Account::default());
+    claim.assert_valid();
+    claim.accounts[3].writable = true;
+    claim.assert_valid();
+
+    let mut open = case(AuctionInstruction::OpenPricedBundleEscrowV4).unwrap();
+    let refund = [74; 32];
+    open.data = bytemuck::bytes_of(&OpenPricedBundleEscrowV4Args {
+        requester_refund_recipient: refund,
+        ..OpenPricedBundleEscrowV4Args::zeroed()
+    })
+    .to_vec();
+    assert_eq!(open.parse(), Err(ProgramError::NotEnoughAccountKeys));
+    open.accounts.push(Account {
+        key: refund,
+        ..Account::default()
+    });
+    open.assert_valid();
+    open.accounts[4].executable = true;
+    assert_eq!(
+        open.parse(),
+        Err(ProgramError::Custom(
+            AuctionError::InvalidRefundRecipient.code()
+        ))
+    );
+    open.accounts[4].executable = false;
+    open.accounts[4].key = [75; 32];
+    assert_eq!(
+        open.parse(),
+        Err(ProgramError::Custom(
+            AuctionError::InvalidRefundRecipient.code()
+        ))
+    );
+}
+
+#[test]
+fn a_dispute_can_request_a_round_without_changing_the_old_payload() {
+    let case = case(AuctionInstruction::DisputeBundleVerificationV2).unwrap();
+    let legacy = DisputeBundleVerificationV2Args {
+        kind: BundleVerificationDisputeV2Kind::PaidVerdictDispute,
+        _reserved: [12; 7],
+    };
+    with_accounts(&case.accounts, |accounts| {
+        let old = DisputeBundleVerificationV2Instruction::try_from((
+            accounts,
+            bytemuck::bytes_of(&legacy),
+        ))
+        .unwrap();
+        assert_eq!(old.data, legacy);
+        assert_eq!(old.round, None);
+
+        let explicit = DisputeBundleVerificationV2RoundArgs {
+            dispute: legacy,
+            round: 512,
+        };
+        let new = DisputeBundleVerificationV2Instruction::try_from((
+            accounts,
+            bytemuck::bytes_of(&explicit),
+        ))
+        .unwrap();
+        assert_eq!(new.data, legacy);
+        assert_eq!(new.round, Some(512));
+    });
+}
+
+#[test]
 fn claim_flux_earnings_accepts_an_empty_system_account_for_the_first_claim() {
     let mut claim = case(AuctionInstruction::ClaimFluxEarnings).unwrap();
     claim.accounts[2].owner = [0; 32];
@@ -511,13 +591,10 @@ fn optional_accounts_keep_their_order_and_validation() {
     let mut priced = case(OpenPricedBundleEscrowV4).unwrap();
     let refund = priced.accounts[0].key;
     priced.accounts[0].key = [37; 32];
-    priced.accounts.push(
-        Account::address(
-            refund,
-            ProgramError::Custom(AuctionError::InvalidRefundRecipient.code()),
-        )
-        .writable(),
-    );
+    priced.accounts.push(Account::address(
+        refund,
+        ProgramError::Custom(AuctionError::InvalidRefundRecipient.code()),
+    ));
     assert_accounts(&priced);
 
     let mut commit = case(CommitAuctionSettlementV2).unwrap();
@@ -543,13 +620,10 @@ fn optional_accounts_keep_their_order_and_validation() {
     assert_accounts(&dispute);
 
     let mut selection = case(SelectBundleVerifiersV2).unwrap();
-    selection.accounts.push(Account::default().writable());
+    selection.accounts.push(Account::default());
     assert_accounts(&selection);
-    selection.accounts.push(Account::default().writable());
+    selection.accounts.push(Account::default());
     assert_accounts(&selection);
-    selection.accounts[4].executable = true;
-    assert_eq!(selection.parse(), Err(ProgramError::InvalidArgument));
-    selection.accounts[4].executable = false;
     selection.accounts.push(Account::default());
     assert_eq!(
         selection.parse(),
@@ -685,9 +759,14 @@ fn supported_account_layouts_remain_usable() {
         FinalizeBundleVerificationV2,
         InitBundleVerifierPageV2,
         ExpireBundleEscrowV2,
+        ClaimFluxEarnings,
+        ClaimBundleRefund,
     ] {
         let mut case = case(instruction).unwrap();
-        let index = usize::from(instruction != ExpireBundleEscrowV2);
+        let index = usize::from(!matches!(
+            instruction,
+            ExpireBundleEscrowV2 | ClaimBundleRefund
+        ));
         let mut data = vec![0; BundleEscrowV2::LEN_V3];
         let state = BundleEscrowV2 {
             reward_tier: RequestTier::Small as u64,
