@@ -1,23 +1,25 @@
-use super::{AuctionInstructionAccounts, to_program_error, validate_pricing_bundle_escrow};
+use super::{AuctionInstructionAccounts, to_program_error, validate_settlement_bundle_escrow};
 use crate::SYSTEM_PROGRAM_ID;
-use ambient_auction_api::{ClaimFluxEarningsAccounts, ClaimFluxEarningsArgs, InstructionAccounts};
+use ambient_auction_api::{
+    ClaimFluxEarningsArgs, ClaimFluxEarningsToBalanceAccounts, InstructionAccounts,
+};
 use pinocchio::{account_info::AccountInfo, instruction::AccountMeta, program_error::ProgramError};
 
-pub struct ClaimFluxEarningsInstructionAccounts<'a>(ClaimFluxEarningsAccounts<'a, AccountInfo>);
+pub struct ClaimFluxEarningsInstructionAccounts<'a>(
+    ClaimFluxEarningsToBalanceAccounts<'a, AccountInfo>,
+);
 
 impl<'a> TryFrom<&'a [AccountInfo]> for ClaimFluxEarningsInstructionAccounts<'a> {
     type Error = ProgramError;
 
     fn try_from(accounts: &'a [AccountInfo]) -> Result<Self, Self::Error> {
-        let accounts = ClaimFluxEarningsAccounts::try_from(accounts).map_err(to_program_error)?;
-        validate_pricing_bundle_escrow(accounts.bundle_escrow)?;
+        let accounts =
+            ClaimFluxEarningsToBalanceAccounts::try_from(accounts).map_err(to_program_error)?;
+        validate_settlement_bundle_escrow(accounts.bundle_escrow, true)?;
         if !accounts.payer.is_signer() {
             return Err(ProgramError::MissingRequiredSignature);
         }
-        if !accounts.payer.is_writable()
-            || !accounts.miner_balance.is_writable()
-            || !accounts.requester_refund_recipient.is_writable()
-        {
+        if !accounts.payer.is_writable() || !accounts.miner_balance.is_writable() {
             return Err(ProgramError::InvalidArgument);
         }
         if accounts.system_program.key() != &SYSTEM_PROGRAM_ID {
@@ -35,7 +37,7 @@ impl<'a> TryFrom<&'a [AccountInfo]> for ClaimFluxEarningsInstructionAccounts<'a>
 }
 
 impl<'a> AuctionInstructionAccounts<'a> for ClaimFluxEarningsInstructionAccounts<'a> {
-    type Inner = ClaimFluxEarningsAccounts<'a, AccountInfo>;
+    type Inner = ClaimFluxEarningsToBalanceAccounts<'a, AccountInfo>;
 
     fn inner(&self) -> &Self::Inner {
         &self.0

@@ -71,6 +71,7 @@ impl<'a> AuctionInstructionAccounts<'a> for DisputeBundleVerificationV2Instructi
 pub struct DisputeBundleVerificationV2Instruction<'a> {
     pub accounts: DisputeBundleVerificationV2InstructionAccounts<'a>,
     pub data: DisputeBundleVerificationV2Args,
+    pub round: Option<u32>,
 }
 
 impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for DisputeBundleVerificationV2Instruction<'a> {
@@ -79,10 +80,13 @@ impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for DisputeBundleVerificationV2I
     fn try_from(value: (&'a [AccountInfo], &'a [u8])) -> Result<Self, Self::Error> {
         let (accounts, data) = value;
 
+        let accounts = DisputeBundleVerificationV2InstructionAccounts::try_from(accounts)?;
+        let (data, round) = DisputeBundleVerificationV2Args::decode_with_round(data)
+            .map_err(|_| ProgramError::InvalidInstructionData)?;
         Ok(Self {
-            accounts: DisputeBundleVerificationV2InstructionAccounts::try_from(accounts)?,
-            data: DisputeBundleVerificationV2Args::try_from(data)
-                .map_err(|_| ProgramError::InvalidInstructionData)?,
+            accounts,
+            data,
+            round,
         })
     }
 }
