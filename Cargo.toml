@@ -10,7 +10,7 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 pinocchio = "=0.9.2"
-ambient-auction-api = { git = "https://github.com/ambient-xyz/auction-api", rev = "e8f98cfbc8fc905ceeef0bff392490ba166e4b37" }
+ambient-auction-api = { git = "https://github.com/ambient-xyz/auction-api", rev = "59fcd333f25be727cbb0775a632b3ef922e6462e" }
 five8_const = "1.0.0"
 
 [features]

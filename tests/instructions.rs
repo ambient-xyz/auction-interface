@@ -901,3 +901,11 @@ fn executable_payout_recipients_remain_allowed() {
     withdraw.accounts[0].executable = true;
     withdraw.assert_valid();
 }
+
+#[test]
+fn seal_bundle_pricing_rejects_nonzero_reserved_bytes() {
+    let mut seal = case(AuctionInstruction::SealBundlePricing).unwrap();
+    seal.assert_valid();
+    seal.data[7] = 1;
+    assert_eq!(seal.parse(), Err(ProgramError::InvalidInstructionData));
+}
