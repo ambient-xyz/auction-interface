@@ -13,6 +13,8 @@ const HASHES: [u8; 32] =
     five8_const::decode_32_const("SysvarS1otHashes111111111111111111111111111");
 const INSTRUCTIONS: [u8; 32] =
     five8_const::decode_32_const("Sysvar1nstructions1111111111111111111111111");
+const INCINERATOR: [u8; 32] =
+    five8_const::decode_32_const("1nc1nerator11111111111111111111111111111111");
 
 type Meta = ([u8; 32], bool, bool);
 type Parse = fn(&[AccountInfo], &[u8]) -> Result<Vec<Meta>, ProgramError>;
@@ -234,7 +236,10 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         ClaimDisputeBond => case!(
             ClaimDisputeBondInstruction,
             ClaimDisputeBondArgs,
-            vec![owned().writable(), Account::default().writable()],
+            vec![
+                owned().writable(),
+                Account::address(INCINERATOR, ProgramError::InvalidArgument).writable()
+            ],
             2
         ),
         WithdrawFluxEarnings => case!(
@@ -401,7 +406,7 @@ fn settlement_accepts_independent_claims_and_readonly_wallets() {
     bond.assert_valid();
     bond.accounts.insert(1, Account::default().writable());
     bond.accounts[2].writable = false;
-    bond.assert_valid();
+    assert_accounts(&bond);
 
     let mut open = case(AuctionInstruction::OpenPricedBundleEscrowV4).unwrap();
     let refund = [74; 32];
