@@ -10,19 +10,11 @@ impl<'a> TryFrom<&'a [AccountInfo]> for ClaimDisputeBondInstructionAccounts<'a> 
 
     fn try_from(accounts: &'a [AccountInfo]) -> Result<Self, Self::Error> {
         let accounts = ClaimDisputeBondAccounts::try_from(accounts).map_err(to_program_error)?;
-        if !accounts
-            .bundle_verification_dispute
-            .is_owned_by(&ambient_auction_api::ID)
-        {
-            return Err(ProgramError::InvalidAccountOwner);
-        }
+        super::validate_mutable_auction_state_account(accounts.bundle_verification_dispute)?;
         let recipient = accounts
             .bond_refund_recipient
             .unwrap_or(accounts.incinerator);
-        if accounts.incinerator.key() != &INCINERATOR_ID
-            || !accounts.bundle_verification_dispute.is_writable()
-            || !recipient.is_writable()
-        {
+        if accounts.incinerator.key() != &INCINERATOR_ID || !recipient.is_writable() {
             return Err(ProgramError::InvalidArgument);
         }
         // The program checks whether the recorded outcome also requires a writable incinerator.

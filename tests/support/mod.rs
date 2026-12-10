@@ -15,6 +15,7 @@ pub struct Account {
     pub data: Vec<u8>,
     pub owner_error: Option<ProgramError>,
     pub key_error: Option<ProgramError>,
+    pub executable_error: Option<ProgramError>,
 }
 
 impl Account {
@@ -42,6 +43,11 @@ impl Account {
             key_error: Some(error),
             ..Self::default()
         }
+    }
+
+    pub fn non_executable(mut self, error: ProgramError) -> Self {
+        self.executable_error = Some(error);
+        self
     }
 }
 
