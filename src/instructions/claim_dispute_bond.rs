@@ -1,4 +1,5 @@
 use super::{AuctionInstructionAccounts, to_program_error};
+use crate::INCINERATOR_ID;
 use ambient_auction_api::{ClaimDisputeBondAccounts, ClaimDisputeBondArgs, InstructionAccounts};
 use pinocchio::{account_info::AccountInfo, instruction::AccountMeta, program_error::ProgramError};
 
@@ -9,18 +10,14 @@ impl<'a> TryFrom<&'a [AccountInfo]> for ClaimDisputeBondInstructionAccounts<'a> 
 
     fn try_from(accounts: &'a [AccountInfo]) -> Result<Self, Self::Error> {
         let accounts = ClaimDisputeBondAccounts::try_from(accounts).map_err(to_program_error)?;
-        if !accounts
-            .bundle_verification_dispute
-            .is_owned_by(&ambient_auction_api::ID)
-        {
-            return Err(ProgramError::InvalidAccountOwner);
-        }
-        if !accounts.bundle_verification_dispute.is_writable()
-            || (accounts.bond_refund_recipient.is_none() && !accounts.incinerator.is_writable())
-        {
+        super::validate_mutable_auction_state_account(accounts.bundle_verification_dispute)?;
+        let recipient = accounts
+            .bond_refund_recipient
+            .unwrap_or(accounts.incinerator);
+        if accounts.incinerator.key() != &INCINERATOR_ID || !recipient.is_writable() {
             return Err(ProgramError::InvalidArgument);
         }
-        // The program checks the destination selected by the recorded bond outcome.
+        // The program checks whether the recorded outcome also requires a writable incinerator.
         Ok(Self(accounts))
     }
 }

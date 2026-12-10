@@ -13,6 +13,8 @@ const HASHES: [u8; 32] =
     five8_const::decode_32_const("SysvarS1otHashes111111111111111111111111111");
 const INSTRUCTIONS: [u8; 32] =
     five8_const::decode_32_const("Sysvar1nstructions1111111111111111111111111");
+const INCINERATOR: [u8; 32] =
+    five8_const::decode_32_const("1nc1nerator11111111111111111111111111111111");
 
 type Meta = ([u8; 32], bool, bool);
 type Parse = fn(&[AccountInfo], &[u8]) -> Result<Vec<Meta>, ProgramError>;
@@ -53,7 +55,9 @@ fn owned() -> Account {
 }
 
 fn escrow() -> Account {
-    let mut account = owned().writable();
+    let mut account = owned()
+        .writable()
+        .non_executable(ProgramError::InvalidArgument);
     account.data = vec![0; BundleEscrowV2::LEN_V4];
     let state = BundleEscrowV2 {
         reward_tier: RequestTier::Standard as u64,
@@ -234,13 +238,23 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         ClaimDisputeBond => case!(
             ClaimDisputeBondInstruction,
             ClaimDisputeBondArgs,
-            vec![owned().writable(), Account::default().writable()],
+            vec![
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
+                Account::address(INCINERATOR, ProgramError::InvalidArgument).writable()
+            ],
             2
         ),
         WithdrawFluxEarnings => case!(
             WithdrawFluxEarningsInstruction,
             WithdrawFluxEarningsArgs,
-            vec![Account::default().signed().writable(), owned().writable()],
+            vec![
+                Account::default().signed().writable(),
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             2
         ),
         ClaimVerifierLstakeV2 => case!(
@@ -275,7 +289,12 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         SetConfigPolicyV2 => case!(
             SetConfigPolicyV2Instruction,
             SetConfigPolicyV2Args,
-            vec![Account::default().signed(), policy().writable()],
+            vec![
+                Account::default().signed(),
+                policy()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             2
         ),
         InitBundleVerifierPageV2 => case!(
@@ -317,7 +336,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             SlashSmallCreditsArgs,
             vec![
                 Account::default().signed(),
-                policy().writable(),
+                policy()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
                 Account::default().writable(),
                 Account::default().writable(),
                 token_program()
@@ -327,7 +348,13 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         CloseBundleVerifierPageV4 => case!(
             CloseBundleVerifierPageV4Instruction,
             CloseBundleVerifierPageV4Args,
-            vec![Account::default().writable(), escrow(), page().writable()],
+            vec![
+                Account::default().writable(),
+                escrow(),
+                page()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             3
         ),
         AuthorizeBundleDisputeEvidenceV4 => case!(
@@ -336,7 +363,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             vec![
                 Account::default().signed(),
                 owned(),
-                owned().writable(),
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
                 instructions_sysvar()
             ],
             4
@@ -356,7 +385,13 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         PostBundlePricing => case!(
             PostBundlePricingInstruction,
             PostBundlePricingArgs,
-            vec![Account::default().signed(), escrow(), page().writable()],
+            vec![
+                Account::default().signed(),
+                escrow(),
+                page()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             3
         ),
         SealBundlePricing => case!(
@@ -401,7 +436,7 @@ fn settlement_accepts_independent_claims_and_readonly_wallets() {
     bond.assert_valid();
     bond.accounts.insert(1, Account::default().writable());
     bond.accounts[2].writable = false;
-    bond.assert_valid();
+    assert_accounts(&bond);
 
     let mut open = case(AuctionInstruction::OpenPricedBundleEscrowV4).unwrap();
     let refund = [74; 32];
@@ -538,6 +573,11 @@ fn assert_accounts(case: &Case) {
             let mut changed = account.clone();
             changed.executable = false;
             mutations.push(("executable", changed, ProgramError::IncorrectProgramId));
+        }
+        if let Some(error) = &account.executable_error {
+            let mut changed = account.clone();
+            changed.executable = true;
+            mutations.push(("non-executable", changed, *error));
         }
         for (field, changed, error) in mutations {
             let mut accounts = case.accounts.clone();
@@ -791,8 +831,16 @@ fn supported_account_layouts_remain_usable() {
         // V3 page creation reads the escrow without updating its V4 lifecycle fields.
         if instruction == InitBundleVerifierPageV2 {
             case.accounts[index].writable = false;
+            case.assert_valid();
+        } else {
+            case.assert_valid();
+            case.accounts[index].executable = true;
+            assert_eq!(
+                case.parse(),
+                Err(ProgramError::InvalidArgument),
+                "{instruction:?}: executable V3 Small escrow"
+            );
         }
-        case.assert_valid();
     }
     for (instruction, mut case) in cases() {
         for index in 0..case.accounts.len() {
@@ -822,4 +870,42 @@ fn supported_account_layouts_remain_usable() {
             }
         }
     }
+}
+
+#[test]
+fn executable_payout_recipients_remain_allowed() {
+    use AuctionInstruction::*;
+
+    let mut refund = case(ClaimBundleRefund).unwrap();
+    refund.accounts[1].executable = true;
+    refund.assert_valid();
+
+    let mut bond = case(ClaimDisputeBond).unwrap();
+    bond.accounts.insert(
+        1,
+        Account {
+            key: [55; 32],
+            writable: true,
+            executable: true,
+            ..Account::default()
+        },
+    );
+    bond.accounts[2].writable = false;
+    bond.assert_valid();
+
+    let mut close_page = case(CloseBundleVerifierPageV4).unwrap();
+    close_page.accounts[0].executable = true;
+    close_page.assert_valid();
+
+    let mut withdraw = case(WithdrawFluxEarnings).unwrap();
+    withdraw.accounts[0].executable = true;
+    withdraw.assert_valid();
+}
+
+#[test]
+fn seal_bundle_pricing_rejects_nonzero_reserved_bytes() {
+    let mut seal = case(AuctionInstruction::SealBundlePricing).unwrap();
+    seal.assert_valid();
+    seal.data[7] = 1;
+    assert_eq!(seal.parse(), Err(ProgramError::InvalidInstructionData));
 }

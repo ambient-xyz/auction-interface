@@ -17,12 +17,10 @@ impl<'a> TryFrom<&'a [AccountInfo]> for WithdrawFluxEarningsInstructionAccounts<
         if !accounts.miner.is_signer() {
             return Err(ProgramError::MissingRequiredSignature);
         }
-        if !accounts.miner.is_writable() || !accounts.miner_balance.is_writable() {
+        if !accounts.miner.is_writable() {
             return Err(ProgramError::InvalidArgument);
         }
-        if !accounts.miner_balance.is_owned_by(&ambient_auction_api::ID) {
-            return Err(ProgramError::InvalidAccountOwner);
-        }
+        super::validate_mutable_auction_state_account(accounts.miner_balance)?;
         Ok(Self(accounts))
     }
 }

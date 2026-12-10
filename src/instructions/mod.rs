@@ -135,19 +135,20 @@ fn validate_config_policy_owner(config_policy: &AccountInfo) -> Result<(), Progr
     Ok(())
 }
 
-fn validate_bundle_escrow(
-    account: &AccountInfo,
-    require_pricing: bool,
-) -> Result<(), ProgramError> {
+fn validate_mutable_auction_state_account(account: &AccountInfo) -> Result<(), ProgramError> {
     if !account.is_owned_by(&ambient_auction_api::ID) {
         return Err(ProgramError::InvalidAccountOwner);
     }
-    if !account.is_writable() {
+    if !account.is_writable() || account.executable() {
         return Err(ProgramError::InvalidArgument);
     }
-    let data = account.try_borrow_data()?;
-    let state = ambient_auction_api::BundleEscrowV2::from_bytes(&data)
-        .ok_or_else(|| to_program_error(AuctionError::InvalidBundleEscrowV2State))?;
+    Ok(())
+}
+
+fn validate_current_bundle_escrow_state(
+    state: &ambient_auction_api::BundleEscrowV2Ref<'_>,
+    require_pricing: bool,
+) -> Result<(), ProgramError> {
     let lifecycle = state
         .lifecycle()
         .ok_or_else(|| to_program_error(AuctionError::InvalidAccountLayoutVersion))?;
@@ -172,6 +173,17 @@ fn validate_bundle_escrow(
     Ok(())
 }
 
+fn validate_bundle_escrow(
+    account: &AccountInfo,
+    require_pricing: bool,
+) -> Result<(), ProgramError> {
+    validate_mutable_auction_state_account(account)?;
+    let data = account.try_borrow_data()?;
+    let state = ambient_auction_api::BundleEscrowV2::from_bytes(&data)
+        .ok_or_else(|| to_program_error(AuctionError::InvalidBundleEscrowV2State))?;
+    validate_current_bundle_escrow_state(&state, require_pricing)
+}
+
 fn validate_current_bundle_escrow(account: &AccountInfo) -> Result<(), ProgramError> {
     validate_bundle_escrow(account, false)
 }
@@ -180,11 +192,10 @@ fn validate_settlement_bundle_escrow(
     account: &AccountInfo,
     writable: bool,
 ) -> Result<(), ProgramError> {
-    if !account.is_owned_by(&ambient_auction_api::ID) {
+    if writable {
+        validate_mutable_auction_state_account(account)?;
+    } else if !account.is_owned_by(&ambient_auction_api::ID) {
         return Err(ProgramError::InvalidAccountOwner);
-    }
-    if writable && !account.is_writable() {
-        return Err(ProgramError::InvalidArgument);
     }
     let data = account.try_borrow_data()?;
     let state = ambient_auction_api::BundleEscrowV2::from_bytes(&data)
@@ -201,19 +212,17 @@ fn validate_settlement_bundle_escrow(
         }
         return Ok(());
     }
-    drop(data);
-    validate_current_bundle_escrow(account)
+    if !writable && (!account.is_writable() || account.executable()) {
+        return Err(ProgramError::InvalidArgument);
+    }
+    validate_current_bundle_escrow_state(&state, false)
 }
 
 fn validate_pricing_bundle_escrow(account: &AccountInfo) -> Result<(), ProgramError> {
     validate_bundle_escrow(account, true)
 }
 
-fn validate_pricing_bundle_verifier_page(account: &AccountInfo) -> Result<(), ProgramError> {
-    if !account.is_owned_by(&ambient_auction_api::ID) {
-        return Err(ProgramError::InvalidAccountOwner);
-    }
-
+fn validate_pricing_bundle_verifier_page_data(account: &AccountInfo) -> Result<(), ProgramError> {
     let data = account.try_borrow_data()?;
     let page = ambient_auction_api::BundleVerifierPageV2::from_bytes(&data)
         .ok_or_else(|| to_program_error(AuctionError::InvalidBundleVerifierPageV2State))?;
@@ -225,12 +234,18 @@ fn validate_pricing_bundle_verifier_page(account: &AccountInfo) -> Result<(), Pr
     Ok(())
 }
 
+fn validate_pricing_bundle_verifier_page(account: &AccountInfo) -> Result<(), ProgramError> {
+    if !account.is_owned_by(&ambient_auction_api::ID) {
+        return Err(ProgramError::InvalidAccountOwner);
+    }
+
+    validate_pricing_bundle_verifier_page_data(account)
+}
+
 fn validate_writable_pricing_bundle_verifier_page(
     account: &AccountInfo,
 ) -> Result<(), ProgramError> {
-    if !account.is_writable() {
-        return Err(ProgramError::InvalidArgument);
-    }
+    validate_mutable_auction_state_account(account)?;
 
-    validate_pricing_bundle_verifier_page(account)
+    validate_pricing_bundle_verifier_page_data(account)
 }

@@ -14,15 +14,10 @@ impl<'a> TryFrom<&'a [AccountInfo]> for CloseBundleVerifierPageV4InstructionAcco
         let accounts =
             CloseBundleVerifierPageV4Accounts::try_from(accounts).map_err(to_program_error)?;
         super::validate_current_bundle_escrow(accounts.bundle_escrow)?;
-        if !accounts.funder.is_writable() || !accounts.bundle_verifier_page.is_writable() {
+        if !accounts.funder.is_writable() {
             return Err(ProgramError::InvalidArgument);
         }
-        if !accounts
-            .bundle_verifier_page
-            .is_owned_by(&ambient_auction_api::ID)
-        {
-            return Err(ProgramError::InvalidAccountOwner);
-        }
+        super::validate_mutable_auction_state_account(accounts.bundle_verifier_page)?;
         Ok(Self(accounts))
     }
 }

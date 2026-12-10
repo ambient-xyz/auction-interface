@@ -25,7 +25,7 @@ impl<'a> TryFrom<&'a [AccountInfo]> for SetConfigPolicyV2InstructionAccounts<'a>
 
         validate_config_policy_owner(account_infos.config_policy)?;
 
-        if !account_infos.config_policy.is_writable() {
+        if !account_infos.config_policy.is_writable() || account_infos.config_policy.executable() {
             return Err(ProgramError::InvalidArgument);
         }
 
