@@ -1,4 +1,5 @@
 use super::{AuctionInstructionAccounts, to_program_error};
+use crate::INCINERATOR_ID;
 use ambient_auction_api::{ClaimDisputeBondAccounts, ClaimDisputeBondArgs, InstructionAccounts};
 use pinocchio::{account_info::AccountInfo, instruction::AccountMeta, program_error::ProgramError};
 
@@ -15,7 +16,11 @@ impl<'a> TryFrom<&'a [AccountInfo]> for ClaimDisputeBondInstructionAccounts<'a> 
         {
             return Err(ProgramError::InvalidAccountOwner);
         }
-        if !accounts.bundle_verification_dispute.is_writable()
+        if accounts.incinerator.key() != &INCINERATOR_ID
+            || !accounts.bundle_verification_dispute.is_writable()
+            || accounts
+                .bond_refund_recipient
+                .is_some_and(|recipient| !recipient.is_writable())
             || (accounts.bond_refund_recipient.is_none() && !accounts.incinerator.is_writable())
         {
             return Err(ProgramError::InvalidArgument);
