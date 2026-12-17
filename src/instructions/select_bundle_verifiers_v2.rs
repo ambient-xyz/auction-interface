@@ -18,32 +18,12 @@ impl<'a> TryFrom<&'a [AccountInfo]> for SelectBundleVerifiersV2InstructionAccoun
         let account_infos =
             SelectBundleVerifiersV2Accounts::try_from(accounts).map_err(to_program_error)?;
 
-        if !account_infos.bundle_escrow.is_writable() {
-            return Err(ProgramError::InvalidArgument);
-        }
-        if !account_infos
-            .bundle_escrow
-            .is_owned_by(&ambient_auction_api::ID)
-        {
-            return Err(ProgramError::InvalidAccountOwner);
-        }
-
         super::validate_current_bundle_escrow(account_infos.bundle_escrow)?;
 
         super::validate_verifier_selection_accounts(
             account_infos.auction_verifiers,
             account_infos.slot_hashes,
         )?;
-
-        if account_infos
-            .selection_account
-            .is_some_and(|account| !account.is_writable())
-            || account_infos
-                .bond_refund_recipient
-                .is_some_and(|account| !account.is_writable() || account.executable())
-        {
-            return Err(ProgramError::InvalidArgument);
-        }
 
         Ok(Self(account_infos))
     }

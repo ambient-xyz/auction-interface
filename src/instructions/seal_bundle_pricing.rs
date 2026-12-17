@@ -51,10 +51,13 @@ impl<'a> TryFrom<(&'a [AccountInfo], &'a [u8])> for SealBundlePricingInstruction
     fn try_from(value: (&'a [AccountInfo], &'a [u8])) -> Result<Self, Self::Error> {
         let (accounts, data) = value;
 
-        Ok(Self {
-            accounts: SealBundlePricingInstructionAccounts::try_from(accounts)?,
-            data: SealBundlePricingArgs::try_from(data)
-                .map_err(|_| ProgramError::InvalidInstructionData)?,
-        })
+        let accounts = SealBundlePricingInstructionAccounts::try_from(accounts)?;
+        let data = SealBundlePricingArgs::try_from(data)
+            .map_err(|_| ProgramError::InvalidInstructionData)?;
+        if !data.validate() {
+            return Err(ProgramError::InvalidInstructionData);
+        }
+
+        Ok(Self { accounts, data })
     }
 }
