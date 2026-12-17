@@ -55,7 +55,9 @@ fn owned() -> Account {
 }
 
 fn escrow() -> Account {
-    let mut account = owned().writable();
+    let mut account = owned()
+        .writable()
+        .non_executable(ProgramError::InvalidArgument);
     account.data = vec![0; BundleEscrowV2::LEN_V4];
     let state = BundleEscrowV2 {
         reward_tier: RequestTier::Standard as u64,
@@ -222,7 +224,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             vec![
                 Account::default().signed().writable(),
                 escrow(),
-                owned().writable(),
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
                 system(),
             ],
             4
@@ -237,7 +241,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             ClaimDisputeBondInstruction,
             ClaimDisputeBondArgs,
             vec![
-                owned().writable(),
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
                 Account::address(INCINERATOR, ProgramError::InvalidArgument).writable(),
             ],
             2
@@ -245,7 +251,12 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         WithdrawFluxEarnings => case!(
             WithdrawFluxEarningsInstruction,
             WithdrawFluxEarningsArgs,
-            vec![Account::default().signed().writable(), owned().writable()],
+            vec![
+                Account::default().signed().writable(),
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             2
         ),
         ClaimVerifierLstakeV2 => case!(
@@ -257,7 +268,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
                 vote_program(),
                 Account::default().signed(),
                 policy(),
-                page().writable()
+                page()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
             ],
             5
         ),
@@ -280,7 +293,12 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         SetConfigPolicyV2 => case!(
             SetConfigPolicyV2Instruction,
             SetConfigPolicyV2Args,
-            vec![Account::default().signed(), policy().writable()],
+            vec![
+                Account::default().signed(),
+                policy()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             2
         ),
         InitBundleVerifierPageV2 => case!(
@@ -322,7 +340,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             SlashSmallCreditsArgs,
             vec![
                 Account::default().signed(),
-                policy().writable(),
+                policy()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
                 Account::default().writable(),
                 Account::default().writable(),
                 token_program()
@@ -332,7 +352,13 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         CloseBundleVerifierPageV4 => case!(
             CloseBundleVerifierPageV4Instruction,
             CloseBundleVerifierPageV4Args,
-            vec![Account::default().writable(), escrow(), page().writable()],
+            vec![
+                Account::default().writable(),
+                escrow(),
+                page()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             3
         ),
         AuthorizeBundleDisputeEvidenceV4 => case!(
@@ -341,7 +367,9 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
             vec![
                 Account::default().signed(),
                 owned(),
-                owned().writable(),
+                owned()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument),
                 instructions_sysvar()
             ],
             4
@@ -361,7 +389,13 @@ fn case(instruction: AuctionInstruction) -> Option<Case> {
         PostBundlePricing => case!(
             PostBundlePricingInstruction,
             PostBundlePricingArgs,
-            vec![Account::default().signed(), escrow(), page().writable()],
+            vec![
+                Account::default().signed(),
+                escrow(),
+                page()
+                    .writable()
+                    .non_executable(ProgramError::InvalidArgument)
+            ],
             3
         ),
         SealBundlePricing => case!(
@@ -477,6 +511,9 @@ fn claim_flux_earnings_accepts_an_empty_system_account_for_the_first_claim() {
     let mut claim = case(AuctionInstruction::ClaimFluxEarnings).unwrap();
     claim.accounts[2].owner = [0; 32];
     claim.assert_valid();
+    claim.accounts[2].executable = true;
+    assert_eq!(claim.parse(), Err(ProgramError::InvalidArgument));
+    claim.accounts[2].executable = false;
     claim.accounts[2].data.push(1);
     assert_eq!(claim.parse(), Err(ProgramError::InvalidAccountData));
 }
@@ -547,6 +584,11 @@ fn assert_accounts(case: &Case) {
             let mut changed = account.clone();
             changed.executable = false;
             mutations.push(("executable", changed, ProgramError::IncorrectProgramId));
+        }
+        if let Some(error) = &account.executable_error {
+            let mut changed = account.clone();
+            changed.executable = true;
+            mutations.push(("non-executable", changed, *error));
         }
         for (field, changed, error) in mutations {
             let mut accounts = case.accounts.clone();
@@ -623,7 +665,11 @@ fn optional_accounts_keep_their_order_and_validation() {
     assert_eq!(commit.parse(), Err(ProgramError::InvalidArgument));
 
     let mut post = case(PostBundleResultV2).unwrap();
-    post.accounts.push(page().writable());
+    post.accounts.push(
+        page()
+            .writable()
+            .non_executable(ProgramError::InvalidArgument),
+    );
     assert_accounts(&post);
     post.accounts.push(owned());
     assert_accounts(&post);
@@ -800,8 +846,16 @@ fn supported_account_layouts_remain_usable() {
         // V3 page creation reads the escrow without updating its V4 lifecycle fields.
         if instruction == InitBundleVerifierPageV2 {
             case.accounts[index].writable = false;
+            case.assert_valid();
+        } else {
+            case.assert_valid();
+            case.accounts[index].executable = true;
+            assert_eq!(
+                case.parse(),
+                Err(ProgramError::InvalidArgument),
+                "{instruction:?}: executable V3 Small escrow"
+            );
         }
-        case.assert_valid();
     }
     for (instruction, mut case) in cases() {
         for index in 0..case.accounts.len() {
@@ -831,4 +885,80 @@ fn supported_account_layouts_remain_usable() {
             }
         }
     }
+}
+
+#[test]
+fn executable_payout_recipients_remain_allowed() {
+    use AuctionInstruction::*;
+
+    let mut refund = case(ClaimBundleRefund).unwrap();
+    refund.accounts[1].executable = true;
+    refund.assert_valid();
+
+    let mut bond = case(ClaimDisputeBond).unwrap();
+    bond.accounts.insert(
+        1,
+        Account {
+            key: [55; 32],
+            writable: true,
+            executable: true,
+            ..Account::default()
+        },
+    );
+    bond.accounts[2].writable = false;
+    bond.assert_valid();
+
+    let mut close_page = case(CloseBundleVerifierPageV4).unwrap();
+    close_page.accounts[0].executable = true;
+    close_page.assert_valid();
+
+    let mut withdraw = case(WithdrawFluxEarnings).unwrap();
+    withdraw.accounts[0].executable = true;
+    withdraw.assert_valid();
+}
+
+#[test]
+fn seal_bundle_pricing_rejects_nonzero_reserved_bytes() {
+    let mut seal = case(AuctionInstruction::SealBundlePricing).unwrap();
+    seal.assert_valid();
+    seal.data[7] = 1;
+    assert_eq!(seal.parse(), Err(ProgramError::InvalidInstructionData));
+}
+
+#[test]
+fn mutable_auction_accounts_check_owner_before_writability_and_v3_commit_rejects_extra_accounts() {
+    use AuctionInstruction::*;
+
+    let mut dispute = case(DisputeBundleVerificationV2).unwrap();
+    dispute.accounts[1].owner = [99; 32];
+    dispute.accounts[1].writable = false;
+    assert_eq!(dispute.parse(), Err(ProgramError::InvalidAccountOwner));
+
+    let mut select = case(SelectBundleVerifiersV2).unwrap();
+    select.accounts[0].owner = [99; 32];
+    select.accounts[0].writable = false;
+    assert_eq!(select.parse(), Err(ProgramError::InvalidAccountOwner));
+
+    let mut verifier_claim = case(ClaimVerifierLstakeV2).unwrap();
+    verifier_claim.accounts[5].owner = [99; 32];
+    verifier_claim.accounts[5].writable = false;
+    assert_eq!(
+        verifier_claim.parse(),
+        Err(ProgramError::InvalidAccountOwner)
+    );
+
+    let mut post = case(PostBundleResultV2).unwrap();
+    let mut bad_page = page();
+    bad_page.owner = [99; 32];
+    bad_page.writable = false;
+    post.accounts.push(bad_page);
+    assert_eq!(post.parse(), Err(ProgramError::InvalidAccountOwner));
+
+    let mut commit_v3 = case(CommitAuctionSettlementV3).unwrap();
+    commit_v3.assert_valid();
+    commit_v3
+        .accounts
+        .push(selection_sysvar(AUCTION_VERIFIERS_HISTORY_ID));
+    commit_v3.accounts.push(selection_sysvar(HASHES));
+    assert_eq!(commit_v3.parse(), Err(ProgramError::InvalidArgument));
 }
